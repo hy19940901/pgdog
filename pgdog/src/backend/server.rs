@@ -686,6 +686,10 @@ impl Server {
             }
             'S' => {
                 let ps = ParameterStatus::from_bytes(message.to_bytes())?;
+                // Session characteristics and set_config can bypass the router's SET tracking.
+                if ps.name == "default_transaction_read_only" {
+                    self.client_params.set(&ps.name, ps.value.clone());
+                }
                 self.changed_params.insert(ps.name, ps.value);
             }
             'C' => {
@@ -1548,6 +1552,22 @@ pub(crate) mod test {
         })
         .await
         .expect("server socket did not reach expected liveness state");
+    }
+
+    #[tokio::test]
+    async fn test_sync_resets_reported_default_transaction_read_only() {
+        let (mut server, mut peer) = server_with_peer().await;
+        let status = ParameterStatus::from(("default_transaction_read_only", "on"));
+        peer.write_all(&status.to_bytes())
+            .await
+            .expect("send backend parameter status");
+        let message = server.read().await.expect("read backend parameter status");
+        assert_eq!(message.code(), 'S');
+
+        let next_client = ParameterStore::default();
+        let sync = server.client_params.sync(&next_client);
+        let queries: Vec<_> = sync.iter().map(Query::query).collect();
+        assert_eq!(queries, [r#"RESET "default_transaction_read_only""#]);
     }
 
     #[test]
