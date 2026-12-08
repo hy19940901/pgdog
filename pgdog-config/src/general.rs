@@ -175,6 +175,15 @@ pub struct General {
     #[serde(default = "General::idle_healthcheck_delay")]
     pub idle_healthcheck_delay: u64,
 
+    /// Spread the first idle healthchecks across one interval after the startup delay.
+    /// Later checks keep the configured interval.
+    ///
+    /// _Default:_ `false`
+    ///
+    /// <https://docs.pgdog.dev/configuration/pgdog.toml/general/#idle_healthcheck_delay>
+    #[serde(default)]
+    pub stagger_idle_healthchecks: bool,
+
     /// Maximum amount of time to wait for a healthcheck query to complete.
     ///
     /// _Default:_ `5000`
@@ -936,6 +945,7 @@ impl Default for General {
             healthcheck_interval: Self::healthcheck_interval(),
             idle_healthcheck_interval: Self::idle_healthcheck_interval(),
             idle_healthcheck_delay: Self::idle_healthcheck_delay(),
+            stagger_idle_healthchecks: false,
             healthcheck_timeout: Self::healthcheck_timeout(),
             healthcheck_port: Self::healthcheck_port(),
             require_healthcheck_on_discovery: Self::require_healthcheck_on_discovery(),

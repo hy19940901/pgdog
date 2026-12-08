@@ -1,6 +1,10 @@
 //! Connection pool settings, resolved from the configuration.
 
-use std::time::Duration;
+use std::{
+    hash::{BuildHasher, RandomState},
+    sync::LazyLock,
+    time::Duration,
+};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -131,6 +135,27 @@ pub struct PoolConfig {
 }
 
 impl PoolConfig {
+    fn idle_healthcheck_delay(general: &General, database: &Database, user: &User) -> Duration {
+        let delay = Duration::from_millis(general.idle_healthcheck_delay);
+        if !general.stagger_idle_healthchecks || general.idle_healthcheck_interval == 0 {
+            return delay;
+        }
+
+        // Keep the same offset on reload while spreading independent PgDog processes.
+        static SEED: LazyLock<RandomState> = LazyLock::new(RandomState::new);
+        let hash = SEED.hash_one((
+            &database.name,
+            &user.name,
+            &database.host,
+            database.port,
+            database.shard,
+            database.role,
+        ));
+        delay.saturating_add(Duration::from_millis(
+            hash % general.idle_healthcheck_interval,
+        ))
+    }
+
     /// Resolve the settings of one connection pool: the `database` entry of
     /// `shard`, as `user` sees it.
     ///
@@ -177,7 +202,7 @@ impl PoolConfig {
             ),
             healthcheck_interval: Duration::from_millis(general.healthcheck_interval),
             idle_healthcheck_interval: Duration::from_millis(general.idle_healthcheck_interval),
-            idle_healthcheck_delay: Duration::from_millis(general.idle_healthcheck_delay),
+            idle_healthcheck_delay: Self::idle_healthcheck_delay(general, database, user),
             healthcheck_timeout: Duration::from_millis(general.healthcheck_timeout),
             ban_timeout: Duration::from_millis(general.ban_timeout),
             rollback_timeout: Duration::from_millis(general.rollback_timeout),
@@ -371,6 +396,41 @@ mod test {
             port: 5432,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn staggered_idle_checks_keep_stable_phases_within_one_interval() {
+        let mut general = General::default();
+        let database = database(Role::Primary);
+        let mut user = User::default();
+        let delay = Duration::from_millis(general.idle_healthcheck_delay);
+        assert_eq!(
+            resolve(&general, &database, &user).idle_healthcheck_delay,
+            delay
+        );
+
+        general.stagger_idle_healthchecks = true;
+        let interval = Duration::from_millis(general.idle_healthcheck_interval);
+        let mut phases = std::collections::BTreeSet::new();
+        for number in 0..128 {
+            user.name = format!("reader_{number}");
+            let resolved = resolve(&general, &database, &user);
+            let phase = resolved.idle_healthcheck_delay;
+            assert_eq!(
+                phase,
+                resolve(&general, &database, &user).idle_healthcheck_delay
+            );
+            assert!((delay..delay + interval).contains(&phase));
+            assert_eq!(resolved.idle_healthcheck_interval, interval);
+            phases.insert(phase);
+        }
+        assert!(phases.len() > 1);
+
+        general.idle_healthcheck_interval = 0;
+        assert_eq!(
+            resolve(&general, &database, &user).idle_healthcheck_delay,
+            delay
+        );
     }
 
     /// Resolve one entry of a two-node shard, so `bannable` stays true.

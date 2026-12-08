@@ -119,6 +119,7 @@
         "sharding_lookup_timeout": 5000,
         "shutdown_termination_timeout": null,
         "shutdown_timeout": 60000,
+        "stagger_idle_healthchecks": false,
         "stats_period": 15000,
         "system_catalogs": "omnisharded_sticky",
         "tls_certificate": null,
@@ -1364,6 +1365,11 @@
           "format": "uint64",
           "default": 60000,
           "minimum": 0
+        },
+        "stagger_idle_healthchecks": {
+          "description": "Spread the first idle healthchecks across one interval after the startup delay.\nLater checks keep the configured interval.\n\n_Default:_ `false`\n\n<https://docs.pgdog.dev/configuration/pgdog.toml/general/#idle_healthcheck_delay>",
+          "type": "boolean",
+          "default": false
         },
         "stats_period": {
           "description": "How often to calculate averages shown in `SHOW STATS` admin command and the Prometheus metrics.\n\n_Default:_ `15000`\n\n<https://docs.pgdog.dev/configuration/pgdog.toml/general/#stats_period>",
